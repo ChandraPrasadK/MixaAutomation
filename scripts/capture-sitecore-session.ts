@@ -10,17 +10,20 @@ const TIMEOUT_MS = 5 * 60_000;
 async function isSitecoreAuthenticated(context: BrowserContext, baseUrl: string): Promise<boolean> {
   const check = await context.newPage();
   try {
-    await check.goto(`${baseUrl}/sitecore/shell/default.aspx`, {
+    // Positive check: the Content Editor tree must actually render. "Not on the login page" is not
+    // enough, because the Sitecore MFA (authenticator code) screen has no password box and no login URL.
+    await check.goto(`${baseUrl}/sitecore/shell/Applications/Content%20Editor.aspx`, {
       waitUntil: 'domcontentloaded',
       timeout: 30_000,
     });
-    const onLogin = new URL(check.url()).pathname.toLowerCase().includes('/sitecore/login');
-    const passwordShown = await check
-      .locator('input[type="password"]')
+    await check
+      .locator('#ContentTreeHolder a.scContentTreeNodeNormal, #ContentTreeHolder a.scContentTreeNodeActive')
       .first()
-      .isVisible()
-      .catch(() => false);
-    return !onLogin && !passwordShown;
+      .waitFor({
+        state: 'visible',
+        timeout: 15_000,
+      });
+    return true;
   } catch {
     return false;
   } finally {
@@ -62,9 +65,38 @@ async function isSitecoreAuthenticated(context: BrowserContext, baseUrl: string)
   let filled = false;
   let ok = false;
 
+  // Optional: pre-fill the email on the Cloudflare Access page and click "Send login code".
+  // YOU still type the one-time code that arrives. Pass --email=<address> (or CLOUDFLARE_ACCESS_EMAIL).
+  const emailArg = process.argv.find((a) => a.startsWith('--email='))?.slice('--email='.length);
+  const accessEmail = emailArg || process.env.CLOUDFLARE_ACCESS_EMAIL || '';
+  let emailSent = false;
+
   while (Date.now() < deadline) {
-    await page.waitForTimeout(1500);
-    if (!onHost(page)) continue; // still on Cloudflare / Azure AD
+    if (page.isClosed()) {
+      console.error('Browser window was closed before login finished. Run the login again and keep it open.');
+      process.exitCode = 1;
+      await browser.close().catch(() => {});
+      return;
+    }
+    await page.waitForTimeout(1500).catch(() => {});
+    if (page.isClosed()) continue;
+    if (!onHost(page)) {
+      if (accessEmail && !emailSent && page.url().includes('cloudflareaccess.com')) {
+        const emailBox = page.locator('input[type="email"], input[name="email"]').first();
+        if (await emailBox.isVisible().catch(() => false)) {
+          await emailBox.fill(accessEmail);
+          await page
+            .getByRole('button', { name: /send login code/i })
+            .click()
+            .catch(() => {});
+          emailSent = true;
+          console.log(
+            'Email entered and "Send login code" clicked. Enter the code from your email in the browser.',
+          );
+        }
+      }
+      continue; // still on Cloudflare / Azure AD
+    }
     const pwd = page.locator('input[type="password"]').first();
     if (await pwd.isVisible().catch(() => false)) {
       if (filled) continue; // already submitted; wait for navigation

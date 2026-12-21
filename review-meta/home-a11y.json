@@ -1,0 +1,1 @@
+{"suite":"home-a11y","kind":"a11y","specName":"WCAG 2.2 A/AA (axe-core rules)","url":"/","environment":"see BASE_URL","viewport":"desktop 1280 px","language":"see LOCALE","limits":["One page state only (no menus, dialogs or forms opened).","Automated rules find only part of the WCAG issues."]}
