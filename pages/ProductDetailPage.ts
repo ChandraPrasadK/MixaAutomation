@@ -17,7 +17,7 @@ export class ProductDetailPage extends BasePage {
     this.title = page.getByRole('heading', { level: 1 });
     this.gallery = new ProductGalleryComponent(page.getByTestId('product-gallery'));
     this.accordion = new AccordionComponent(page.getByTestId('product-accordion'));
-    this.reviews = new RatingsReviewsComponent(page.getByTestId('ratings-reviews'));
+    this.reviews = new RatingsReviewsComponent(page.locator('.reviews-container'));
     this.marketplace = new MarketplaceSelectorComponent(page.getByTestId('marketplace-selector'));
   }
 
