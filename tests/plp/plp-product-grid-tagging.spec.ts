@@ -38,15 +38,27 @@ async function openPlp(plpPage: ProductListingPage, page: Page, path = PLP_PATH)
 
 /** Scroll the page down in steps, the way a visitor would, until the bottom. */
 async function scrollToBottom(page: Page): Promise<void> {
+  const marker = (await page.evaluate('(window.dataLayer || []).length')) as number;
   for (let i = 0; i < 30; i++) {
     const atBottom = (await page.evaluate(
       'window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2',
     )) as boolean;
     if (atBottom) break;
+    const before = (await page.evaluate('window.scrollY')) as number;
     await page.mouse.wheel(0, 500);
-    await page.waitForTimeout(500);
+    await expect
+      .poll(async () => (await page.evaluate('window.scrollY')) as number, { timeout: 5_000 })
+      .not.toBe(before);
   }
-  await page.waitForTimeout(1_000);
+  await expect
+    .poll(
+      async () =>
+        (await page.evaluate(
+          `(window.dataLayer || []).slice(${marker}).some((event) => event.event_name === 'view_item_list')`,
+        )) as boolean,
+      { timeout: 10_000 },
+    )
+    .toBe(true);
 }
 
 test.describe('PLP product grid tagging', () => {
@@ -228,9 +240,12 @@ test.describe('PLP product grid tagging', () => {
     'TAG-07 products entering the viewport together are batched in one view_item_list',
     { tag: [Tags.regression] },
     async ({ page }) => {
+      const marker = await dl.mark();
       await page.mouse.wheel(0, 700);
-      await page.waitForTimeout(1_500);
-      const events = await dl.named('view_item_list');
+      await expect
+        .poll(async () => (await dl.named('view_item_list', marker)).length, { timeout: 10_000 })
+        .toBeGreaterThan(0);
+      const events = await dl.named('view_item_list', marker);
       expect(events.length, 'view_item_list must fire after the first scroll').toBeGreaterThan(0);
       const sizes = events.map((e) => impressionsOf([e]).length);
       await saveEvidence(page, {
@@ -255,7 +270,7 @@ test.describe('PLP product grid tagging', () => {
     async ({ page, plpPage }) => {
       await scrollToBottom(page);
       await page.evaluate('window.scrollTo(0, 0)');
-      await page.waitForTimeout(1_000);
+      await expect.poll(async () => (await page.evaluate('window.scrollY')) as number).toBe(0);
       await scrollToBottom(page);
 
       const events = await dl.named('view_item_list');
